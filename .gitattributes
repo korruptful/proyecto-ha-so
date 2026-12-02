@@ -1,2 +1,74 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# =============================================================================
+# .gitattributes · Normalización de fin de línea
+# -----------------------------------------------------------------------------
+# Este proyecto se ejecuta en Linux (WSL2 + contenedores Docker), por lo tanto
+# FORZAMOS LF (fin de línea Unix) en todos los archivos que corren o se
+# interpretan en Linux. Si no hacemos esto, un script bash editado en Windows
+# se rompe dentro de WSL con errores tipo "/bin/bash^M: bad interpreter".
+#
+# Git aplica estas reglas en cada checkout/commit, sin importar la máquina del
+# desarrollador.
+# =============================================================================
+
+# Por defecto: detectar texto y normalizar a LF
+* text=auto eol=lf
+
+# ---- Shell scripts (CRÍTICO — bash no corre con CRLF) -----------------------
+*.sh        text eol=lf
+*.bash      text eol=lf
+
+# ---- Docker -----------------------------------------------------------------
+Dockerfile      text eol=lf
+Dockerfile.*    text eol=lf
+*.dockerfile    text eol=lf
+.dockerignore   text eol=lf
+
+# ---- Config de servicios Linux ----------------------------------------------
+*.conf      text eol=lf
+*.cnf       text eol=lf
+*.cfg       text eol=lf
+*.ini       text eol=lf
+
+# ---- YAML / JSON / TOML -----------------------------------------------------
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.json      text eol=lf
+*.toml      text eol=lf
+
+# ---- Variables de entorno y dotfiles ----------------------------------------
+.env*       text eol=lf
+.gitignore  text eol=lf
+.gitattributes text eol=lf
+
+# ---- Código ------------------------------------------------------------------
+*.js        text eol=lf
+*.mjs       text eol=lf
+*.ts        text eol=lf
+*.py        text eol=lf
+*.sql       text eol=lf
+
+# ---- Documentación / datos planos --------------------------------------------
+*.md        text eol=lf
+*.txt       text eol=lf
+*.csv       text eol=lf
+
+# ---- Archivos que sí deben usar CRLF (solo si los hubiera) -------------------
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# ---- Binarios: nunca tocar --------------------------------------------------
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.svg       binary
+*.pdf       binary
+*.zip       binary
+*.tar.gz    binary
+*.tgz       binary
+*.gz        binary
+*.docx      binary
+*.xlsx      binary
+*.pptx      binary

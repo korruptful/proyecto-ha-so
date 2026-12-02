@@ -1,3 +1,8 @@
+# =============================================================================
+# .gitignore del proyecto (base Node + adiciones Docker / SO / informe)
+# =============================================================================
+
+# ---- Node (template original) -----------------------------------------------
 # Logs
 logs
 *.log
@@ -93,9 +98,6 @@ dist
 
 # Gatsby files
 .cache/
-# Comment in the public line in if your project uses Gatsby and not Next.js
-# https://nextjs.org/blog/next-9-1#public-directory-support
-# public
 
 # vuepress build output
 .vuepress/dist
@@ -134,3 +136,44 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# =============================================================================
+# Adiciones del proyecto
+# =============================================================================
+
+# ---- Mediciones crudas voluminosas ------------------------------------------
+# Guardamos solo el resumen final en mediciones/resultados.csv.
+# Los dumps crudos (iostat continuo, perf, trace) se mantienen locales.
+mediciones/raw/
+mediciones/*.dump
+mediciones/*.tar.gz
+
+# ---- Datos de Docker / volúmenes locales ------------------------------------
+# Si por error alguien crea bind mounts locales, no se suben.
+volumes/
+data/
+*.sock
+
+# ---- Editores / sistema -----------------------------------------------------
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Mantener la config compartida de VS Code (si la agregamos), ignorar el resto
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# ---- Archivos temporales de Office (al trabajar el informe) -----------------
+~$*.docx
+~$*.xlsx
+~$*.pptx
+*.tmp
+
+# ---- Secrets accidentales ---------------------------------------------------
+*.pem
+*.key
+!config/**/*.key   # si en algún momento necesitamos una clave pública, descomentar

@@ -1,0 +1,191 @@
+# =============================================================================
+# Proyecto HA Stack · docker-compose principal
+# -----------------------------------------------------------------------------
+# Este archivo orquesta todo el stack. Los valores vienen del .env (copiar
+# desde .env.example). Cada capa la completa su responsable:
+#   - LB + App + Assets  → Jose Luis (Módulo I)
+#   - Redis HA           → Edward    (Módulo II)
+#   - MySQL HA           → Abdullah  (Módulo III)
+#
+# Convenciones (ver README):
+#   - Red: ha-net (172.28.0.0/16)
+#   - Nombres de contenedor FIJOS (los scripts los referencian).
+#   - Límites de kernel vía cpus / mem_limit / pids_limit del .env.
+#   - oom_score_adj vía un init script dentro de cada contenedor (no soportado
+#     directamente por compose; se ajusta con un post-start en stack_up.sh).
+# =============================================================================
+
+name: proyecto-ha-so
+
+networks:
+  ha-net:
+    name: ${NETWORK_NAME:-ha-net}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${NETWORK_SUBNET:-172.28.0.0/16}
+
+volumes:
+  mysql-primary-data:
+  mysql-replica-data:
+  redis-primary-data:
+  assets-static:
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # CAPA DE APLICACIÓN  (Jose Luis — Módulo I: procesos e hilos)
+  # ---------------------------------------------------------------------------
+
+  lb:
+    # TODO (Jose Luis): completar con nginx:1.27-alpine, montar config/nginx/lb.conf
+    image: nginx:1.27-alpine
+    container_name: lb
+    ports:
+      - "${LB_PORT:-8080}:80"
+    # volumes:
+    #   - ../config/nginx/lb.conf:/etc/nginx/nginx.conf:ro
+    cpus: ${LB_CPUS:-0.5}
+    mem_limit: ${LB_MEMORY:-128m}
+    mem_reservation: ${LB_MEMORY_RESERVATION:-64m}
+    pids_limit: ${LB_PIDS_LIMIT:-64}
+    restart: unless-stopped
+    networks:
+      - ha-net
+    # depends_on:
+    #   - app-1
+    #   - app-2
+
+  app-1:
+    # TODO (Jose Luis): build desde ../app/ con Dockerfile; API Node 22
+    # build:
+    #   context: ../app
+    container_name: app-1
+    image: node:22-alpine
+    command: ["node", "-e", "console.log('app-1 stub — reemplazar por el server real')"]
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-4}
+      - APP_CLUSTER_WORKERS=${APP_CLUSTER_WORKERS:-2}
+    cpus: ${APP_CPUS:-1.0}
+    mem_limit: ${APP_MEMORY:-512m}
+    mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
+    pids_limit: ${APP_PIDS_LIMIT:-256}
+    networks:
+      - ha-net
+
+  app-2:
+    container_name: app-2
+    image: node:22-alpine
+    command: ["node", "-e", "console.log('app-2 stub')"]
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-4}
+      - APP_CLUSTER_WORKERS=${APP_CLUSTER_WORKERS:-2}
+    cpus: ${APP_CPUS:-1.0}
+    mem_limit: ${APP_MEMORY:-512m}
+    mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
+    pids_limit: ${APP_PIDS_LIMIT:-256}
+    networks:
+      - ha-net
+    profiles: ["scale-2", "scale-3"]
+
+  app-3:
+    container_name: app-3
+    image: node:22-alpine
+    command: ["node", "-e", "console.log('app-3 stub')"]
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+    cpus: ${APP_CPUS:-1.0}
+    mem_limit: ${APP_MEMORY:-512m}
+    mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
+    pids_limit: ${APP_PIDS_LIMIT:-256}
+    networks:
+      - ha-net
+    profiles: ["scale-3"]
+
+  assets:
+    image: nginx:1.27-alpine
+    container_name: assets
+    ports:
+      - "${ASSETS_PORT:-8081}:80"
+    volumes:
+      - assets-static:/usr/share/nginx/html:ro
+    cpus: ${ASSETS_CPUS:-0.5}
+    mem_limit: ${ASSETS_MEMORY:-128m}
+    pids_limit: ${ASSETS_PIDS_LIMIT:-64}
+    networks:
+      - ha-net
+
+  # ---------------------------------------------------------------------------
+  # CAPA DE CACHÉ  (Edward — Módulo II: cgroups + OOM)
+  # ---------------------------------------------------------------------------
+
+  redis-primary:
+    # TODO (Edward): --io-threads ${REDIS_IO_THREADS}, --requirepass, --appendonly no
+    image: redis:7.4-alpine
+    container_name: redis-primary
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-primary-data:/data
+    cpus: ${REDIS_CPUS:-1.0}
+    mem_limit: ${REDIS_MEMORY:-256m}
+    pids_limit: ${REDIS_PIDS_LIMIT:-128}
+    networks:
+      - ha-net
+
+  redis-replica:
+    # TODO (Edward): replicaof redis-primary 6379
+    image: redis:7.4-alpine
+    container_name: redis-replica
+    ports:
+      - "${REDIS_REPLICA_PORT:-6380}:6379"
+    cpus: ${REDIS_CPUS:-1.0}
+    mem_limit: ${REDIS_MEMORY:-256m}
+    pids_limit: ${REDIS_PIDS_LIMIT:-128}
+    networks:
+      - ha-net
+
+  # TODO (Edward): sentinel-1, sentinel-2, sentinel-3 con quorum ${SENTINEL_QUORUM}
+
+  # ---------------------------------------------------------------------------
+  # CAPA DE DATOS  (Abdullah — Módulo III: almacenamiento y E/S)
+  # ---------------------------------------------------------------------------
+
+  mysql-primary:
+    # TODO (Abdullah): server-id, log-bin, binlog_format=ROW, bootstrap de usuarios
+    image: mysql:8.4
+    container_name: mysql-primary
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    volumes:
+      - mysql-primary-data:/var/lib/mysql
+    cpus: ${MYSQL_CPUS:-2.0}
+    mem_limit: ${MYSQL_MEMORY:-1g}
+    pids_limit: ${MYSQL_PIDS_LIMIT:-512}
+    networks:
+      - ha-net
+
+  mysql-replica:
+    # TODO (Abdullah): CHANGE REPLICATION SOURCE TO ... apuntando a mysql-primary
+    image: mysql:8.4
+    container_name: mysql-replica
+    ports:
+      - "${MYSQL_REPLICA_PORT:-3307}:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql-replica-data:/var/lib/mysql
+    cpus: ${MYSQL_CPUS:-2.0}
+    mem_limit: ${MYSQL_MEMORY:-1g}
+    pids_limit: ${MYSQL_PIDS_LIMIT:-512}
+    networks:
+      - ha-net
+    depends_on:
+      - mysql-primary
