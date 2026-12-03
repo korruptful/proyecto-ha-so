@@ -7,12 +7,23 @@
 #   - Redis HA           → Edward    (Módulo II)
 #   - MySQL HA           → Abdullah  (Módulo III)
 #
+# IMPORTANTE sobre cómo correr este compose:
+#   Las rutas relativas de abajo (./app, ./config/...) son RELATIVAS AL
+#   PROJECT DIRECTORY, no al archivo compose. Por eso siempre debe correrse
+#   con --project-directory apuntando a la raíz del repo:
+#
+#     docker compose --project-directory . -f compose/docker-compose.yml up -d
+#
+#   O más corto usando un alias:
+#     alias dc='docker compose --project-directory . -f compose/docker-compose.yml'
+#     dc up -d lb app-1 app-2 assets
+#
+#   Los scripts de scripts/ ya lo traen incorporado.
+#
 # Convenciones (ver README):
 #   - Red: ha-net (172.28.0.0/16)
 #   - Nombres de contenedor FIJOS (los scripts los referencian).
 #   - Límites de kernel vía cpus / mem_limit / pids_limit del .env.
-#   - oom_score_adj vía un init script dentro de cada contenedor (no soportado
-#     directamente por compose; se ajusta con un post-start en stack_up.sh).
 # =============================================================================
 
 name: proyecto-ha-so
@@ -43,7 +54,7 @@ services:
     ports:
       - "${LB_PORT:-8080}:80"
     volumes:
-      - ../config/nginx/lb.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/lb.conf:/etc/nginx/nginx.conf:ro
     cpus: ${LB_CPUS:-0.5}
     mem_limit: ${LB_MEMORY:-128m}
     mem_reservation: ${LB_MEMORY_RESERVATION:-64m}
@@ -58,7 +69,7 @@ services:
   # --- API Node.js (réplica 1 - siempre arriba) ------------------------------
   app-1:
     build:
-      context: ../app
+      context: ./app
       dockerfile: Dockerfile
     image: proyecto-ha-so/app:latest
     container_name: app-1
@@ -154,8 +165,8 @@ services:
     ports:
       - "${ASSETS_PORT:-8081}:80"
     volumes:
-      - ../config/nginx/assets.conf:/etc/nginx/nginx.conf:ro
-      - ../config/nginx/html:/usr/share/nginx/html:ro
+      - ./config/nginx/assets.conf:/etc/nginx/nginx.conf:ro
+      - ./config/nginx/html:/usr/share/nginx/html:ro
     cpus: ${ASSETS_CPUS:-0.5}
     mem_limit: ${ASSETS_MEMORY:-128m}
     pids_limit: ${ASSETS_PIDS_LIMIT:-64}
@@ -168,7 +179,7 @@ services:
   # ===========================================================================
 
   redis-primary:
-    # TODO (Edward): completar con config propia desde ../config/redis/primary.conf
+    # TODO (Edward): completar con config propia desde ./config/redis/primary.conf
     #   --io-threads ${REDIS_IO_THREADS}, --requirepass, --appendonly no
     image: redis:7.4-alpine
     container_name: redis-primary
@@ -176,13 +187,14 @@ services:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-primary-data:/data
-      # - ../config/redis/primary.conf:/usr/local/etc/redis/redis.conf:ro
+      # - ./config/redis/primary.conf:/usr/local/etc/redis/redis.conf:ro
     # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
     networks:
       - ha-net
+    profiles: ["cache", "full"]
 
   redis-replica:
     # TODO (Edward): replicaof redis-primary 6379, masterauth, requirepass
@@ -191,13 +203,14 @@ services:
     ports:
       - "${REDIS_REPLICA_PORT:-6380}:6379"
     # volumes:
-    #   - ../config/redis/replica.conf:/usr/local/etc/redis/redis.conf:ro
+    #   - ./config/redis/replica.conf:/usr/local/etc/redis/redis.conf:ro
     # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
     networks:
       - ha-net
+    profiles: ["cache", "full"]
 
   # TODO (Edward): sentinel-1, sentinel-2, sentinel-3 con quorum ${SENTINEL_QUORUM}
 
@@ -206,7 +219,7 @@ services:
   # ===========================================================================
 
   mysql-primary:
-    # TODO (Abdullah): montar ../config/mysql/primary.cnf en /etc/mysql/conf.d/
+    # TODO (Abdullah): montar ./config/mysql/primary.cnf en /etc/mysql/conf.d/
     #   server-id=1, log-bin, binlog_format=ROW, sync_binlog=1
     image: mysql:8.4
     container_name: mysql-primary
@@ -219,12 +232,13 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
     volumes:
       - mysql-primary-data:/var/lib/mysql
-      # - ../config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
+      # - ./config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}
     networks:
       - ha-net
+    profiles: ["db", "full"]
 
   mysql-replica:
     # TODO (Abdullah): CHANGE REPLICATION SOURCE TO ... apuntando a mysql-primary
@@ -236,7 +250,7 @@ services:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
     volumes:
       - mysql-replica-data:/var/lib/mysql
-      # - ../config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
+      # - ./config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}
@@ -244,3 +258,4 @@ services:
       - ha-net
     depends_on:
       - mysql-primary
+    profiles: ["db", "full"]

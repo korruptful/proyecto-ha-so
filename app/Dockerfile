@@ -6,19 +6,18 @@
 #     Node sin ruido de distro.
 #   - Node 22 tiene cluster y libuv modernos; UV_THREADPOOL_SIZE configurable.
 #
-# Capas:
-#   1. Copiar package*.json y correr npm install (aprovecha cache Docker:
-#      mientras package.json no cambie, no reinstala).
-#   2. Copiar el código.
-#   3. Correr como usuario 'node' (buena práctica; limita lo que podría hacer
-#      el proceso si alguien le gana la mano).
+# Paquetes extra instalados:
+#   - tini:   init pequeño que reenvía señales correctamente al PID 1 (sin
+#             esto, SIGTERM a veces lo come Node y no cierra limpio).
+#   - procps: "ps" completo (procps-ng). El ps de BusyBox no soporta -L, y
+#             SIN -L no podemos hacer las evidencias del Módulo I (procesos
+#             e hilos). También trae pgrep, top completo, etc.
+#   - htop:   versión interactiva de top (opcional, útil al defender).
 # =============================================================================
 
 FROM node:22-alpine
 
-# tini es un init pequeño que reenvía señales correctamente al PID 1
-# (sin esto, SIGTERM a veces lo come Node y no cierra limpio).
-RUN apk add --no-cache tini
+RUN apk add --no-cache tini procps htop
 
 WORKDIR /app
 
