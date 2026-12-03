@@ -1,44 +1,105 @@
 #!/usr/bin/env bash
 # =============================================================================
-# load.sh · Genera carga contra el LB y recoge métricas
+# load.sh · Genera carga HTTP contra el LB y guarda métricas
 # -----------------------------------------------------------------------------
-# Responsable: Jose Luis (coordinador; Edward y Abdullah lo reutilizan)
+# Responsable: Jose Luis (coordinador)
 #
-# Flags:
-#   -d SECS      duración (default 60)
-#   -c CONNS     conexiones concurrentes (default 50)
-#   -q QPS       QPS objetivo (default sin límite)
-#   -o FILE      archivo de salida (default mediciones/run_<timestamp>.txt)
+# Usa `hey` (herramienta Go para benchmark HTTP). Si no está instalada:
+#   # Opción A - via apt (Ubuntu 24.04):
+#   sudo apt install hey
+#   # Opción B - via Go (si no está en apt):
+#   go install github.com/rakyll/hey@latest
+#   # Opción C - via snap:
+#   sudo snap install hey
 #
-# Herramientas:
-#   - hey  (https://github.com/rakyll/hey)        — HTTP
-#   - wrk  (apt install wrk)                      — HTTP (alternativa)
-#   - redis-benchmark (incluido en redis-tools)   — stress de Redis
+# Alternativa: wrk (más capacidad, sintaxis distinta).
 #
-# Siempre correr ≥3 veces (el enunciado exige ≥3 repeticiones con p99).
+# Uso:
+#   ./scripts/load.sh                       # defaults: 60s, 50 conexiones
+#   ./scripts/load.sh -d 120 -c 100         # 120 segundos, 100 conexiones
+#   ./scripts/load.sh -q 500                # cap de 500 QPS
+#   ./scripts/load.sh -e /cache-test        # endpoint distinto (ej. tocar Redis)
+#   ./scripts/load.sh -n run_baseline       # nombre del run (para el CSV y log)
+#
+# IMPORTANTE: el enunciado exige ≥3 repeticiones por cada escenario.
+# Corre este script 3 veces seguidas para cada combinación y después se
+# promedia + se reporta el p99 en el informe.
 # =============================================================================
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-set -a; source "$PROJECT_DIR/.env"; set +a
+ENV_FILE="$PROJECT_DIR/.env"
 
+[[ -f "$ENV_FILE" ]] && { set -a; source "$ENV_FILE"; set +a; }
+
+# Defaults
 DURATION=60
 CONNS=50
 QPS=""
-OUT=""
+ENDPOINT="/"
+RUN_NAME=""
+HOST="localhost"
+PORT="${LB_PORT:-8080}"
 
-while getopts "d:c:q:o:" opt; do
+usage() {
+    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+while getopts "d:c:q:e:n:p:h" opt; do
     case "$opt" in
         d) DURATION="$OPTARG" ;;
         c) CONNS="$OPTARG" ;;
-        q) QPS="-q $OPTARG" ;;
-        o) OUT="$OPTARG" ;;
+        q) QPS="$OPTARG" ;;
+        e) ENDPOINT="$OPTARG" ;;
+        n) RUN_NAME="$OPTARG" ;;
+        p) PORT="$OPTARG" ;;
+        h) usage 0 ;;
+        *) usage 1 ;;
     esac
 done
 
-[[ -z "$OUT" ]] && OUT="$PROJECT_DIR/mediciones/run_$(date +%Y%m%d_%H%M%S).txt"
+# Verificar hey
+if ! command -v hey >/dev/null 2>&1; then
+    echo "[load] ERROR: 'hey' no está instalado." >&2
+    echo "        Instalación rápida en Ubuntu:" >&2
+    echo "          sudo apt update && sudo apt install -y hey" >&2
+    echo "        O desde Go:" >&2
+    echo "          go install github.com/rakyll/hey@latest" >&2
+    exit 1
+fi
 
-echo "[load] TODO — implementar (hey -z ${DURATION}s -c $CONNS $QPS http://localhost:${LB_PORT}/)"
-echo "[load] Salida: $OUT"
+# Timestamp + nombre
+TS=$(date +%Y%m%d_%H%M%S)
+[[ -z "$RUN_NAME" ]] && RUN_NAME="run_${TS}"
+
+OUT_DIR="$PROJECT_DIR/mediciones"
+mkdir -p "$OUT_DIR"
+OUT_FILE="$OUT_DIR/${RUN_NAME}.txt"
+
+URL="http://${HOST}:${PORT}${ENDPOINT}"
+
+# Construir flags de hey
+HEY_FLAGS=(-z "${DURATION}s" -c "$CONNS")
+[[ -n "$QPS" ]] && HEY_FLAGS+=(-q "$QPS")
+
+echo "[load] =========================================="
+echo "[load] URL:      $URL"
+echo "[load] Duración: ${DURATION}s"
+echo "[load] Conexiones: $CONNS"
+[[ -n "$QPS" ]] && echo "[load] QPS cap:  $QPS"
+echo "[load] Salida:   $OUT_FILE"
+echo "[load] =========================================="
+echo ""
+
+# Ejecutar y guardar salida completa
+hey "${HEY_FLAGS[@]}" "$URL" | tee "$OUT_FILE"
+
+echo ""
+echo "[load] Run completo. Métricas guardadas en:"
+echo "       $OUT_FILE"
+echo ""
+echo "[load] Para recordar: el enunciado pide ≥3 repeticiones por escenario."
+echo "       Sugerencia: ./scripts/load.sh -n baseline_rep$i  (i=1,2,3)"
