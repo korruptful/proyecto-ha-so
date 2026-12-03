@@ -29,22 +29,21 @@ volumes:
   mysql-primary-data:
   mysql-replica-data:
   redis-primary-data:
-  assets-static:
 
 services:
 
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
   # CAPA DE APLICACIÓN  (Jose Luis — Módulo I: procesos e hilos)
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
 
+  # --- Load Balancer ---------------------------------------------------------
   lb:
-    # TODO (Jose Luis): completar con nginx:1.27-alpine, montar config/nginx/lb.conf
     image: nginx:1.27-alpine
     container_name: lb
     ports:
       - "${LB_PORT:-8080}:80"
-    # volumes:
-    #   - ../config/nginx/lb.conf:/etc/nginx/nginx.conf:ro
+    volumes:
+      - ../config/nginx/lb.conf:/etc/nginx/nginx.conf:ro
     cpus: ${LB_CPUS:-0.5}
     mem_limit: ${LB_MEMORY:-128m}
     mem_reservation: ${LB_MEMORY_RESERVATION:-64m}
@@ -52,83 +51,133 @@ services:
     restart: unless-stopped
     networks:
       - ha-net
-    # depends_on:
-    #   - app-1
-    #   - app-2
+    depends_on:
+      - app-1
+      - app-2
 
+  # --- API Node.js (réplica 1 - siempre arriba) ------------------------------
   app-1:
-    # TODO (Jose Luis): build desde ../app/ con Dockerfile; API Node 22
-    # build:
-    #   context: ../app
+    build:
+      context: ../app
+      dockerfile: Dockerfile
+    image: proyecto-ha-so/app:latest
     container_name: app-1
-    image: node:22-alpine
-    command: ["node", "-e", "console.log('app-1 stub — reemplazar por el server real')"]
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-4}
       - APP_CLUSTER_WORKERS=${APP_CLUSTER_WORKERS:-2}
+      - INSTANCE_ID=app-1
+      - PORT=3000
+      - REDIS_HOST=redis-primary
+      - REDIS_PORT_INTERNAL=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MYSQL_HOST=mysql-primary
+      - MYSQL_PORT_INTERNAL=3306
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+    ports:
+      - "${APP_PORT_1:-3001}:3000"
     cpus: ${APP_CPUS:-1.0}
     mem_limit: ${APP_MEMORY:-512m}
     mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
     pids_limit: ${APP_PIDS_LIMIT:-256}
+    restart: unless-stopped
     networks:
       - ha-net
 
+  # --- API Node.js (réplica 2 - arriba por defecto con APP_REPLICAS>=2) -------
   app-2:
+    image: proyecto-ha-so/app:latest
     container_name: app-2
-    image: node:22-alpine
-    command: ["node", "-e", "console.log('app-2 stub')"]
     environment:
       - NODE_ENV=${NODE_ENV:-production}
       - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-4}
       - APP_CLUSTER_WORKERS=${APP_CLUSTER_WORKERS:-2}
+      - INSTANCE_ID=app-2
+      - PORT=3000
+      - REDIS_HOST=redis-primary
+      - REDIS_PORT_INTERNAL=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MYSQL_HOST=mysql-primary
+      - MYSQL_PORT_INTERNAL=3306
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+    ports:
+      - "${APP_PORT_2:-3002}:3000"
     cpus: ${APP_CPUS:-1.0}
     mem_limit: ${APP_MEMORY:-512m}
     mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
     pids_limit: ${APP_PIDS_LIMIT:-256}
+    restart: unless-stopped
     networks:
       - ha-net
-    profiles: ["scale-2", "scale-3"]
+    depends_on:
+      - app-1
 
+  # --- API Node.js (réplica 3 - escalado horizontal, sección 5.2 del enunciado)
   app-3:
+    image: proyecto-ha-so/app:latest
     container_name: app-3
-    image: node:22-alpine
-    command: ["node", "-e", "console.log('app-3 stub')"]
     environment:
       - NODE_ENV=${NODE_ENV:-production}
+      - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-4}
+      - APP_CLUSTER_WORKERS=${APP_CLUSTER_WORKERS:-2}
+      - INSTANCE_ID=app-3
+      - PORT=3000
+      - REDIS_HOST=redis-primary
+      - REDIS_PORT_INTERNAL=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - MYSQL_HOST=mysql-primary
+      - MYSQL_PORT_INTERNAL=3306
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+    ports:
+      - "${APP_PORT_3:-3003}:3000"
     cpus: ${APP_CPUS:-1.0}
     mem_limit: ${APP_MEMORY:-512m}
     mem_reservation: ${APP_MEMORY_RESERVATION:-256m}
     pids_limit: ${APP_PIDS_LIMIT:-256}
+    restart: unless-stopped
     networks:
       - ha-net
-    profiles: ["scale-3"]
+    profiles: ["scale-3"]       # solo sube con `--profile scale-3`
+    depends_on:
+      - app-1
 
+  # --- Assets nginx (estáticos, Módulo III) ---------------------------------
   assets:
     image: nginx:1.27-alpine
     container_name: assets
     ports:
       - "${ASSETS_PORT:-8081}:80"
     volumes:
-      - assets-static:/usr/share/nginx/html:ro
+      - ../config/nginx/assets.conf:/etc/nginx/nginx.conf:ro
+      - ../config/nginx/html:/usr/share/nginx/html:ro
     cpus: ${ASSETS_CPUS:-0.5}
     mem_limit: ${ASSETS_MEMORY:-128m}
     pids_limit: ${ASSETS_PIDS_LIMIT:-64}
+    restart: unless-stopped
     networks:
       - ha-net
 
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
   # CAPA DE CACHÉ  (Edward — Módulo II: cgroups + OOM)
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
 
   redis-primary:
-    # TODO (Edward): --io-threads ${REDIS_IO_THREADS}, --requirepass, --appendonly no
+    # TODO (Edward): completar con config propia desde ../config/redis/primary.conf
+    #   --io-threads ${REDIS_IO_THREADS}, --requirepass, --appendonly no
     image: redis:7.4-alpine
     container_name: redis-primary
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-primary-data:/data
+      # - ../config/redis/primary.conf:/usr/local/etc/redis/redis.conf:ro
+    # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
@@ -136,11 +185,14 @@ services:
       - ha-net
 
   redis-replica:
-    # TODO (Edward): replicaof redis-primary 6379
+    # TODO (Edward): replicaof redis-primary 6379, masterauth, requirepass
     image: redis:7.4-alpine
     container_name: redis-replica
     ports:
       - "${REDIS_REPLICA_PORT:-6380}:6379"
+    # volumes:
+    #   - ../config/redis/replica.conf:/usr/local/etc/redis/redis.conf:ro
+    # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
@@ -149,12 +201,13 @@ services:
 
   # TODO (Edward): sentinel-1, sentinel-2, sentinel-3 con quorum ${SENTINEL_QUORUM}
 
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
   # CAPA DE DATOS  (Abdullah — Módulo III: almacenamiento y E/S)
-  # ---------------------------------------------------------------------------
+  # ===========================================================================
 
   mysql-primary:
-    # TODO (Abdullah): server-id, log-bin, binlog_format=ROW, bootstrap de usuarios
+    # TODO (Abdullah): montar ../config/mysql/primary.cnf en /etc/mysql/conf.d/
+    #   server-id=1, log-bin, binlog_format=ROW, sync_binlog=1
     image: mysql:8.4
     container_name: mysql-primary
     ports:
@@ -166,6 +219,7 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
     volumes:
       - mysql-primary-data:/var/lib/mysql
+      # - ../config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}
@@ -182,6 +236,7 @@ services:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
     volumes:
       - mysql-replica-data:/var/lib/mysql
+      # - ../config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}

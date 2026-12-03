@@ -1,0 +1,18 @@
+{
+  "name": "proyecto-ha-so-app",
+  "version": "0.1.0",
+  "description": "API Node.js del stack HA — expone cluster + threadpool para demostrar Módulo I",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ioredis": "^5.4.1",
+    "mysql2": "^3.11.5"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
