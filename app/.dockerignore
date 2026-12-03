@@ -1,0 +1,11 @@
+# Evitar que Docker copie basura al contexto de build.
+node_modules
+npm-debug.log*
+.git
+.gitignore
+.env
+.env.local
+Dockerfile
+.dockerignore
+README.md
+*.log

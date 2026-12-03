@@ -1,0 +1,3 @@
+/* Estático de ejemplo para probar page cache. */
+body { color: #333; }
+.card { padding: 1rem; border: 1px solid #ccc; }
