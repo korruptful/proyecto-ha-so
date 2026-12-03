@@ -101,5 +101,5 @@ echo ""
 echo "[load] Run completo. Métricas guardadas en:"
 echo "       $OUT_FILE"
 echo ""
-echo "[load] Para recordar: el enunciado pide ≥3 repeticiones por escenario."
-echo "       Sugerencia: ./scripts/load.sh -n baseline_rep$i  (i=1,2,3)"
+echo "[load] Para recordar: el enunciado pide >=3 repeticiones por escenario."
+echo '       Sugerencia: ./scripts/load.sh -n baseline_rep1  (y rep2, rep3)'
