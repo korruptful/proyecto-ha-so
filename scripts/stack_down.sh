@@ -3,9 +3,12 @@
 # stack_down.sh · Baja el stack completo y limpia (opcional)
 # -----------------------------------------------------------------------------
 # Responsable: Jose Luis
-# Flags:
-#   --volumes   también borra los volúmenes nombrados (¡pierdes datos de MySQL!)
-#   --network   también borra la red ha-net
+#
+# Uso:
+#   ./scripts/stack_down.sh                 # baja contenedores, deja volúmenes y red
+#   ./scripts/stack_down.sh --volumes       # también borra volúmenes (¡perdés datos MySQL!)
+#   ./scripts/stack_down.sh --full          # volúmenes + imágenes custom
+#   ./scripts/stack_down.sh --help
 # =============================================================================
 
 set -euo pipefail
@@ -13,18 +16,44 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMPOSE_FILE="$PROJECT_DIR/compose/docker-compose.yml"
+ENV_FILE="$PROJECT_DIR/.env"
 
 WITH_VOLUMES=false
-WITH_NETWORK=false
+WITH_IMAGES=false
 
-for arg in "$@"; do
-    case "$arg" in
-        --volumes) WITH_VOLUMES=true ;;
-        --network) WITH_NETWORK=true ;;
+usage() {
+    sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --volumes) WITH_VOLUMES=true; shift ;;
+        --full)    WITH_VOLUMES=true; WITH_IMAGES=true; shift ;;
+        -h|--help) usage 0 ;;
+        *)         echo "[stack_down] Opción desconocida: $1" >&2; usage 1 ;;
     esac
 done
 
-docker compose -f "$COMPOSE_FILE" down ${WITH_VOLUMES:+--volumes}
-$WITH_NETWORK && docker network rm "${NETWORK_NAME:-ha-net}" 2>/dev/null || true
+[[ -f "$ENV_FILE" ]] && { set -a; source "$ENV_FILE"; set +a; }
+
+DC=(docker compose --project-directory "$PROJECT_DIR" -f "$COMPOSE_FILE")
+
+# Incluir TODOS los profiles para que `down` limpie todo lo que esté arriba.
+DC_ALL=("${DC[@]}" --profile scale-3 --profile cache --profile db --profile full)
+
+echo "[stack_down] Bajando el stack..."
+if $WITH_VOLUMES; then
+    "${DC_ALL[@]}" down --volumes --remove-orphans
+    echo "[stack_down] Volúmenes eliminados (datos MySQL/Redis perdidos)."
+else
+    "${DC_ALL[@]}" down --remove-orphans
+    echo "[stack_down] Contenedores eliminados. Volúmenes preservados."
+fi
+
+if $WITH_IMAGES; then
+    echo "[stack_down] Eliminando imagen custom proyecto-ha-so/app..."
+    docker image rm proyecto-ha-so/app:latest 2>/dev/null || true
+fi
 
 echo "[stack_down] Listo."
