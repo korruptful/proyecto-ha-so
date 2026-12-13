@@ -85,7 +85,7 @@ DC=(docker compose --project-directory "$PROJECT_DIR" -f "$COMPOSE_FILE")
 # ---- Determinar servicios a levantar ---------------------------------------
 SERVICES=(lb app-1 app-2 assets)
 $WITH_SCALE3 && SERVICES+=(app-3)
-$WITH_CACHE  && SERVICES+=(redis-primary redis-replica)
+$WITH_CACHE  && SERVICES+=(redis-primary redis-replica sentinel-1 sentinel-2 sentinel-3)
 $WITH_DB     && SERVICES+=(mysql-primary mysql-replica)
 
 # Profiles (para que compose incluya los servicios bajo profile si aplica)
