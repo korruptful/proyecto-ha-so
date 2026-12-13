@@ -158,7 +158,7 @@ case "$TARGET" in
         PROMO_MS=""
         MASTER_AFTER="$MASTER_BEFORE"
         if $IS_MASTER; then
-            echo "[falla] Esperando promoción (down-after 5s + elección de líder)..."
+            echo "[falla] Esperando promoción (down-after 1.5s + elección de líder)..."
             while (( $(now_ms) - T0_MS < PROMO_TIMEOUT * 1000 )); do
                 MASTER_AFTER=$(master_host)
                 if [[ -n "$MASTER_AFTER" && "$MASTER_AFTER" != "$TARGET" ]]; then
