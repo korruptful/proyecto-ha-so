@@ -4,13 +4,13 @@
 # -----------------------------------------------------------------------------
 # Responsables:
 #   - fallos de app      → Jose Luis  (implementado)
-#   - fallos de Redis    → Edward     (TODO)
+#   - fallos de Redis    → Edward     (implementado)
 #   - fallos de BD       → Abdullah   (TODO)
 #
 # Uso:
 #   ./scripts/falla.sh app-1              # tumba app-1 por 15s y lo revive
 #   ./scripts/falla.sh app-2 -d 30        # tumba app-2 por 30s y lo revive
-#   ./scripts/falla.sh redis-primary      # (TODO Edward)
+#   ./scripts/falla.sh redis-primary      # tumba el primario Redis y mide la promoción
 #   ./scripts/falla.sh mysql-primary      # (TODO Abdullah)
 #
 # Diseño:
@@ -114,18 +114,121 @@ case "$TARGET" in
         ;;
 
     # =========================================================================
-    # Caso: Redis primario (TODO — Edward, Módulo HA 5.4.2)
+    # Caso: Redis (Edward — Módulo HA 5.4.2)
+    # -------------------------------------------------------------------------
+    # Si el objetivo es el primario ACTUAL (según Sentinel), mide el tiempo de
+    # promoción de la réplica. Si es una réplica, solo mide su resincronización.
+    # Tras DOWN_DURATION lo reinicia y verifica que se reincorpore como réplica
+    # (Sentinel lo reconvierte: +convert-to-slave).
     # =========================================================================
     redis-primary|redis-replica)
-        echo "[falla] TODO (Edward): implementar failover de Redis"
-        echo "        Pasos sugeridos:"
-        echo "          1. docker stop -t 0 $TARGET"
-        echo "          2. esperar a que uno de los Sentinels detecte la caída"
-        echo "             (down-after-milliseconds, por defecto 5s)"
-        echo "          3. esperar la promoción (SENTINEL failover mymaster)"
-        echo "          4. verificar con SENTINEL get-master-addr-by-name mymaster"
-        echo "          5. docker start $TARGET (reincorporación como replica)"
-        exit 1
+
+        MASTER_NAME="${REDIS_MASTER_NAME:-mymaster}"
+        PROMO_TIMEOUT=30
+        now_ms() { date +%s%3N; }
+        master_host() {
+            docker exec sentinel-1 redis-cli -p 26379 \
+                SENTINEL get-master-addr-by-name "$MASTER_NAME" 2>/dev/null | head -1 | tr -d '\r'
+        }
+        repl_field() {
+            docker exec "$1" redis-cli INFO replication 2>/dev/null | tr -d '\r' | \
+                awk -F: -v k="$2" '$1==k {print $2}'
+        }
+
+        if ! docker ps --format '{{.Names}}' | grep -q '^sentinel-1$'; then
+            echo "[falla] ERROR: sentinel-1 no está corriendo (corre ./scripts/cache_up.sh)" >&2
+            exit 1
+        fi
+
+        MASTER_BEFORE=$(master_host)
+        IS_MASTER=false
+        [[ "$MASTER_BEFORE" == "$TARGET" ]] && IS_MASTER=true
+
+        echo "[falla] Primario actual según Sentinel: $MASTER_BEFORE"
+        $IS_MASTER || echo "[falla] $TARGET es réplica: no se espera promoción."
+
+        T0_MS=$(now_ms)
+        T0_HUMAN=$(date '+%H:%M:%S.%3N')
+        T0_ISO=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+        echo "[falla] ================================================"
+        echo "[falla] t0=$T0_HUMAN - tumbando $TARGET (docker stop -t 0)"
+        echo "[falla] ================================================"
+        docker stop -t 0 "$TARGET" >/dev/null
+
+        PROMO_MS=""
+        MASTER_AFTER="$MASTER_BEFORE"
+        if $IS_MASTER; then
+            echo "[falla] Esperando promoción (down-after 5s + elección de líder)..."
+            while (( $(now_ms) - T0_MS < PROMO_TIMEOUT * 1000 )); do
+                MASTER_AFTER=$(master_host)
+                if [[ -n "$MASTER_AFTER" && "$MASTER_AFTER" != "$TARGET" ]]; then
+                    PROMO_MS=$(( $(now_ms) - T0_MS ))
+                    break
+                fi
+                sleep 0.2
+            done
+            if [[ -z "$PROMO_MS" ]]; then
+                echo "[falla] ERROR: no hubo promoción en ${PROMO_TIMEOUT}s" >&2
+            else
+                echo "[falla] t_promo=+${PROMO_MS} ms - nuevo primario: $MASTER_AFTER (role=$(repl_field "$MASTER_AFTER" role))"
+            fi
+            echo ""
+            echo "[falla] Eventos de los Sentinels desde t0:"
+            for s in sentinel-1 sentinel-2 sentinel-3; do
+                docker logs --since "$T0_ISO" "$s" 2>&1 | \
+                    grep -E '\+sdown|\+odown|\+vote-for-leader|\+elected-leader|\+promoted-slave|\+switch-master' | \
+                    sed "s/^/  [$s] /"
+            done
+            echo ""
+        fi
+
+        ELAPSED=$(( ( $(now_ms) - T0_MS ) / 1000 ))
+        REMAIN=$(( DOWN_DURATION - ELAPSED ))
+        if (( REMAIN > 0 )); then
+            echo "[falla] Esperando ${REMAIN}s más (DOWN_DURATION=${DOWN_DURATION}s)..."
+            sleep "$REMAIN"
+        fi
+
+        T1_MS=$(now_ms)
+        T1_HUMAN=$(date '+%H:%M:%S.%3N')
+        echo "[falla] t1=$T1_HUMAN - reiniciando $TARGET (docker start)"
+        docker start "$TARGET" >/dev/null
+
+        echo "[falla] Esperando a que $TARGET se reincorpore como réplica..."
+        T2_MS=""
+        for i in $(seq 1 30); do
+            if [[ "$(repl_field "$TARGET" role)" == "slave" && \
+                  "$(repl_field "$TARGET" master_link_status)" == "up" ]]; then
+                T2_MS=$(now_ms)
+                break
+            fi
+            sleep 1
+        done
+        T2_HUMAN=$([[ -n "$T2_MS" ]] && date -d "@$((T2_MS / 1000))" '+%H:%M:%S' || echo "no verificado")
+
+        if [[ -n "$PROMO_MS" ]]; then
+            PROMO_S=$(awk -v ms="$PROMO_MS" 'BEGIN {printf "%.2f", ms/1000}')
+            if (( PROMO_MS < 10000 )); then META="CUMPLE (< 10 s)"; else META="NO CUMPLE (>= 10 s)"; fi
+        fi
+
+        echo ""
+        echo "===================== RESUMEN DEL FALLO ====================="
+        echo "Objetivo:              $TARGET"
+        echo "Primario antes:        $MASTER_BEFORE"
+        echo "Primario después:      $(master_host)"
+        echo "Caída (t0):            $T0_HUMAN"
+        if $IS_MASTER; then
+            echo "Promoción:             ${PROMO_S:-no ocurrió} s   ${META:-}"
+        fi
+        echo "Reiniciado (t1):       $T1_HUMAN   (+$(( (T1_MS - T0_MS) / 1000 ))s)"
+        if [[ -n "$T2_MS" ]]; then
+            echo "Reincorporado (t2):    $T2_HUMAN   (+$(( (T2_MS - T0_MS) / 1000 ))s, role=slave, link=up)"
+        else
+            echo "Reincorporado (t2):    no verificado en 30 s"
+        fi
+        echo "============================================================="
+        echo "Errores de cliente: revisar el resumen de sondeo.sh (-u .../cache-test)"
+        [[ -n "$PROMO_MS" || "$IS_MASTER" == false ]] || exit 1
         ;;
 
     # =========================================================================
