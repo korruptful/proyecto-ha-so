@@ -115,6 +115,8 @@ services:
       - REDIS_HOST=redis-primary
       - REDIS_PORT_INTERNAL=6379
       - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_SENTINELS=${REDIS_SENTINELS:-}
+      - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
       - MYSQL_HOST=mysql-primary
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
@@ -143,6 +145,8 @@ services:
       - REDIS_HOST=redis-primary
       - REDIS_PORT_INTERNAL=6379
       - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_SENTINELS=${REDIS_SENTINELS:-}
+      - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
       - MYSQL_HOST=mysql-primary
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
@@ -173,6 +177,8 @@ services:
       - REDIS_HOST=redis-primary
       - REDIS_PORT_INTERNAL=6379
       - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_SENTINELS=${REDIS_SENTINELS:-}
+      - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
       - MYSQL_HOST=mysql-primary
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
