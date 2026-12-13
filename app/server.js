@@ -29,6 +29,13 @@ const REDIS_HOST        = process.env.REDIS_HOST || 'redis-primary';
 const REDIS_PORT_INT    = parseInt(process.env.REDIS_PORT_INTERNAL || '6379', 10);
 const REDIS_PASSWORD    = process.env.REDIS_PASSWORD || undefined;
 
+// Lista comma-separated "host:port" de Sentinels. Si está definida, el cliente
+// Redis descubre el master vía Sentinel y sobrevive al failover sin errores
+// (requisito del escenario 5.4.2 del Módulo HA, capa Edward). Vacío = modo
+// legacy con conexión directa a REDIS_HOST.
+const REDIS_SENTINELS   = (process.env.REDIS_SENTINELS || '').trim();
+const REDIS_MASTER_NAME = process.env.REDIS_MASTER_NAME || 'mymaster';
+
 const MYSQL_HOST        = process.env.MYSQL_HOST || 'mysql-primary';
 const MYSQL_PORT_INT    = parseInt(process.env.MYSQL_PORT_INTERNAL || '3306', 10);
 const MYSQL_USER        = process.env.MYSQL_USER || 'app';
@@ -74,13 +81,36 @@ if (cluster.isPrimary) {
     const workerId = cluster.worker.id;
 
     // ---- Redis (lazy — el stack arranca aunque Redis no esté listo) --------
+    // Si REDIS_SENTINELS está definido, usamos el cliente Sentinel-aware:
+    // ioredis consulta los sentinels para descubrir el master actual y
+    // reconecta automáticamente tras una promoción (~6-7s con quorum=2,
+    // down-after=5s). Durante esa ventana enableOfflineQueue encola los
+    // comandos y maxRetriesPerRequest=null evita que aborten por timeout,
+    // para sostener el objetivo de 0 errores del escenario 5.4.2.
+    // Si REDIS_SENTINELS está vacío, cae a conexión directa (modo legacy).
+    const redisConfig = REDIS_SENTINELS
+        ? {
+            sentinels: REDIS_SENTINELS.split(',').map((s) => {
+                const [host, port] = s.trim().split(':');
+                return { host, port: parseInt(port || '26379', 10) };
+            }),
+            name: REDIS_MASTER_NAME,
+            password: REDIS_PASSWORD,
+            // Nota: los sentinels del proyecto no usan requirepass propio,
+            // así que no se pasa sentinelPassword.
+        }
+        : {
+            host: REDIS_HOST,
+            port: REDIS_PORT_INT,
+            password: REDIS_PASSWORD,
+        };
+
     const redis = new Redis({
-        host: REDIS_HOST,
-        port: REDIS_PORT_INT,
-        password: REDIS_PASSWORD,
+        ...redisConfig,
         lazyConnect: true,
-        maxRetriesPerRequest: 2,
-        retryStrategy: (times) => Math.min(times * 200, 2000),
+        enableOfflineQueue: true,
+        maxRetriesPerRequest: null,
+        retryStrategy: (times) => Math.min(times * 100, 1000),
     });
     redis.on('error', (err) => {
         // No tumbamos la app por errores de caché; degradamos.
@@ -88,6 +118,11 @@ if (cluster.isPrimary) {
             console.warn(`[worker ${workerId}] redis error: ${err.message}`);
             redis._warnedOnce = true;
         }
+    });
+    redis.on('+switch-master', (master) => {
+        // Evento emitido por ioredis cuando los sentinels promueven un nuevo
+        // master. Útil para la evidencia del Módulo HA 5.4.2.
+        console.log(`[worker ${workerId}] sentinel +switch-master → ${master}`);
     });
     redis.connect().catch(() => { /* ya se loguea arriba */ });
 
