@@ -77,6 +77,25 @@ REDIS_PIDS_LIMIT=128
 REDIS_OOM_SCORE_ADJ=300
 
 # -----------------------------------------------------------------------------
+# Redis Sentinel (sentinel-1, sentinel-2, sentinel-3)
+# -----------------------------------------------------------------------------
+# Rol: vigilar a redis-primary y, con quorum 2 de 3, promover la réplica.
+#
+# CPU: 0.25 (solo hace PING/INFO periódicos y gossip entre Sentinels).
+# Memoria: 64 MB (un Sentinel ocupa unos pocos MB de RSS).
+# PIDs: 32 (proceso principal + hilos bio_* + margen).
+# oom_score_adj: -200 (protegido — si los Sentinels mueren junto con el
+#                     primario, nadie promueve la réplica y se pierde la HA).
+#
+# NOTA memory.high: Docker/compose NO expone memory.high (mem_reservation
+# escribe memory.low). Para la demo de degradación vs OOM del Módulo II se
+# escribe REDIS_MEMORY_HIGH a mano en el cgroup del contenedor desde el host.
+SENTINEL_CPUS=0.25
+SENTINEL_MEMORY=64m
+SENTINEL_PIDS_LIMIT=32
+SENTINEL_OOM_SCORE_ADJ=-200
+
+# -----------------------------------------------------------------------------
 # MySQL primario (mysql-primary)
 # -----------------------------------------------------------------------------
 # Rol: dato persistente. Replicación primario → réplica.

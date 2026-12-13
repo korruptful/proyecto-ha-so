@@ -28,6 +28,39 @@
 
 name: proyecto-ha-so
 
+# ---------------------------------------------------------------------------
+# Base común de los 3 Sentinels (Módulo II — Edward). Se reutiliza con <<: *sentinel
+# ---------------------------------------------------------------------------
+x-sentinel: &sentinel
+  image: redis:7.4-alpine
+  entrypoint: ["/bin/sh", "-c"]
+  command:
+    - |
+      [ -f /data/sentinel.conf ] || sed -e "s|__REDIS_PASSWORD__|$$REDIS_PASSWORD|" \
+        -e "s|__QUORUM__|$$SENTINEL_QUORUM|" /etc/redis/sentinel.tpl > /data/sentinel.conf
+      exec docker-entrypoint.sh redis-server /data/sentinel.conf --sentinel
+  environment:
+    - REDIS_PASSWORD=${REDIS_PASSWORD}
+    - SENTINEL_QUORUM=${SENTINEL_QUORUM:-2}
+  cpus: ${SENTINEL_CPUS:-0.25}
+  mem_limit: ${SENTINEL_MEMORY:-64m}
+  pids_limit: ${SENTINEL_PIDS_LIMIT:-32}
+  oom_score_adj: ${SENTINEL_OOM_SCORE_ADJ:--200}   # protegido: sin Sentinel no hay promoción
+  healthcheck:
+    test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+  depends_on:
+    redis-primary:
+      condition: service_healthy
+    redis-replica:
+      condition: service_healthy
+  restart: unless-stopped
+  networks:
+    - ha-net
+  profiles: ["cache", "full"]
+
 networks:
   ha-net:
     name: ${NETWORK_NAME:-ha-net}
@@ -185,40 +218,93 @@ services:
   # ===========================================================================
 
   redis-primary:
-    # TODO (Edward): completar con config propia desde ./config/redis/primary.conf
-    #   --io-threads ${REDIS_IO_THREADS}, --requirepass, --appendonly no
     image: redis:7.4-alpine
     container_name: redis-primary
+    # Password e io-threads llegan del .env por línea de comando (Redis no
+    # expande variables dentro del .conf). masterauth también aquí: tras un
+    # failover este nodo se reincorpora como réplica del nuevo primario.
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf",
+              "--requirepass", "${REDIS_PASSWORD}",
+              "--masterauth", "${REDIS_PASSWORD}",
+              "--io-threads", "${REDIS_IO_THREADS:-2}"]
+    environment:
+      - REDISCLI_AUTH=${REDIS_PASSWORD}   # redis-cli se autentica solo
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-primary-data:/data
-      # - ./config/redis/primary.conf:/usr/local/etc/redis/redis.conf:ro
-    # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+      - ./config/redis/primary.conf:/usr/local/etc/redis/redis.conf:ro
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
+    oom_score_adj: ${REDIS_OOM_SCORE_ADJ:-300}   # sacrificable (ver cgroups/limits.sh)
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
     networks:
       - ha-net
     profiles: ["cache", "full"]
 
   redis-replica:
-    # TODO (Edward): replicaof redis-primary 6379, masterauth, requirepass
     image: redis:7.4-alpine
     container_name: redis-replica
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf",
+              "--requirepass", "${REDIS_PASSWORD}",
+              "--masterauth", "${REDIS_PASSWORD}",
+              "--io-threads", "${REDIS_IO_THREADS:-2}"]
+    environment:
+      - REDISCLI_AUTH=${REDIS_PASSWORD}
     ports:
       - "${REDIS_REPLICA_PORT:-6380}:6379"
-    # volumes:
-    #   - ./config/redis/replica.conf:/usr/local/etc/redis/redis.conf:ro
-    # command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - ./config/redis/replica.conf:/usr/local/etc/redis/redis.conf:ro
     cpus: ${REDIS_CPUS:-1.0}
     mem_limit: ${REDIS_MEMORY:-256m}
     pids_limit: ${REDIS_PIDS_LIMIT:-128}
+    oom_score_adj: ${REDIS_OOM_SCORE_ADJ:-300}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
     networks:
       - ha-net
+    depends_on:
+      redis-primary:
+        condition: service_healthy
     profiles: ["cache", "full"]
 
-  # TODO (Edward): sentinel-1, sentinel-2, sentinel-3 con quorum ${SENTINEL_QUORUM}
+  # --- Sentinels (3 nodos, quorum ${SENTINEL_QUORUM}) -------------------------
+  # La base común está en el ancla x-sentinel (arriba). El .conf montado es una
+  # PLANTILLA: se renderiza con sed a /data/sentinel.conf la primera vez, porque
+  # Sentinel reescribe su config (myid, epoch, topología) y no puede ser :ro.
+  sentinel-1:
+    <<: *sentinel
+    container_name: sentinel-1
+    ports:
+      - "${SENTINEL_PORT_1:-26379}:26379"
+    volumes:
+      - ./config/redis/sentinel-1.conf:/etc/redis/sentinel.tpl:ro
+
+  sentinel-2:
+    <<: *sentinel
+    container_name: sentinel-2
+    ports:
+      - "${SENTINEL_PORT_2:-26380}:26379"
+    volumes:
+      - ./config/redis/sentinel-2.conf:/etc/redis/sentinel.tpl:ro
+
+  sentinel-3:
+    <<: *sentinel
+    container_name: sentinel-3
+    ports:
+      - "${SENTINEL_PORT_3:-26381}:26379"
+    volumes:
+      - ./config/redis/sentinel-3.conf:/etc/redis/sentinel.tpl:ro
 
   # ===========================================================================
   # CAPA DE DATOS  (Abdullah — Módulo III: almacenamiento y E/S)
