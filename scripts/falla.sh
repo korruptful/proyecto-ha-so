@@ -151,9 +151,16 @@ case "$TARGET" in
         T0_HUMAN=$(date '+%H:%M:%S.%3N')
         T0_ISO=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
         echo "[falla] ================================================"
-        echo "[falla] t0=$T0_HUMAN - tumbando $TARGET (docker stop -t 0)"
+        echo "[falla] t0=$T0_HUMAN - congelando $TARGET (docker pause)"
         echo "[falla] ================================================"
-        docker stop -t 0 "$TARGET" >/dev/null
+        # Usamos 'docker pause' en vez de 'docker stop' a propósito: Sentinel
+        # monitorea por nombre DNS (resolve-hostnames yes). Un 'docker stop'
+        # saca al contenedor del DNS interno de Docker y Sentinel ya no puede
+        # resolver 'redis-primary' ("Failed to resolve hostname"), así que no
+        # lo marca caído y NO hay failover. 'docker pause' congela el proceso
+        # (deja de responder PING → +sdown → +odown → promoción) pero mantiene
+        # al contenedor en el DNS. Simula un primario colgado, un fallo realista.
+        docker pause "$TARGET" >/dev/null
 
         PROMO_MS=""
         MASTER_AFTER="$MASTER_BEFORE"
@@ -175,9 +182,11 @@ case "$TARGET" in
             echo ""
             echo "[falla] Eventos de los Sentinels desde t0:"
             for s in sentinel-1 sentinel-2 sentinel-3; do
+                # '|| true': si grep no encuentra eventos devuelve 1 y, con
+                # 'set -e', eso abortaría el script antes de reiniciar Redis.
                 docker logs --since "$T0_ISO" "$s" 2>&1 | \
                     grep -E '\+sdown|\+odown|\+vote-for-leader|\+elected-leader|\+promoted-slave|\+switch-master' | \
-                    sed "s/^/  [$s] /"
+                    sed "s/^/  [$s] /" || true
             done
             echo ""
         fi
@@ -191,8 +200,8 @@ case "$TARGET" in
 
         T1_MS=$(now_ms)
         T1_HUMAN=$(date '+%H:%M:%S.%3N')
-        echo "[falla] t1=$T1_HUMAN - reiniciando $TARGET (docker start)"
-        docker start "$TARGET" >/dev/null
+        echo "[falla] t1=$T1_HUMAN - descongelando $TARGET (docker unpause)"
+        docker unpause "$TARGET" >/dev/null
 
         echo "[falla] Esperando a que $TARGET se reincorpore como réplica..."
         T2_MS=""
