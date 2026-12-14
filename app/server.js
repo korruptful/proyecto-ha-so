@@ -168,15 +168,17 @@ if (cluster.isPrimary) {
     });
 
     // Prueba de Redis: incrementa un contador.
-    // Sirve como escenario del Módulo II (cuando Redis tenga memory.high / max).
+    // Sirve como escenario del Módulo II (cuando Redis tenga memory.high / max)
+    // y como objetivo del escenario HA 5.4.2 (failover del primario de caché).
+    //
+    // NO chequeamos redis.status antes del INCR a propósito. Durante la
+    // promoción Sentinel (~3-6 s con down-after=1500 y quorum=2), el status
+    // pasa por 'close' → 'reconnecting' → 'ready', pero el cliente tiene
+    // enableOfflineQueue:true y maxRetriesPerRequest:null, así que ioredis
+    // encola el comando y lo resuelve solo cuando el nuevo master acepta
+    // conexiones. Cortar con 503 en el guard previo nos haría perder esa
+    // propiedad y romper el objetivo de 0 errores de cliente del enunciado.
     app.get('/cache-test', async (_req, res) => {
-        if (redis.status !== 'ready') {
-            return res.status(503).json({
-                error: 'cache no disponible',
-                instance: INSTANCE_ID,
-                redis_status: redis.status,
-            });
-        }
         try {
             const hits = await redis.incr('hits:global');
             res.json({ hits, instance: INSTANCE_ID, worker_id: workerId });
