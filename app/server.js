@@ -111,6 +111,14 @@ if (cluster.isPrimary) {
         enableOfflineQueue: true,
         maxRetriesPerRequest: null,
         retryStrategy: (times) => Math.min(times * 100, 1000),
+        // Durante el failover hay una micro-ventana en la que el master viejo
+        // ya fue degradado a réplica solo-lectura pero el cliente todavía tiene
+        // conexión viva con él; las escrituras (p.ej. INCR) en ese instante
+        // reciben "-READONLY" y, sin esto, aflorarían como error (500) de
+        // cliente. Devolver 2 hace que ioredis reconecte (redescubra el nuevo
+        // master vía Sentinel) Y reenvíe el comando que falló, cerrando la
+        // ventana a 0 errores de cliente (requisito HA 5.4.2).
+        reconnectOnError: (err) => (err.message.includes('READONLY') ? 2 : false),
     });
     redis.on('error', (err) => {
         // No tumbamos la app por errores de caché; degradamos.
