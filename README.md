@@ -1,7 +1,7 @@
 # Proyecto Semestral · Sistemas Operativos (0689)
 
 > **Stack web con Alta Disponibilidad a nivel de kernel**
-> UTP · Facultad de Ingeniería de Sistemas Computacionales · Grupo **1SF134**
+> UTP · Facultad de Ingeniería de Sistemas Computacionales · Grupo **1IL143**
 > Prof. **Isacio Manuel Tamayo Rodríguez** · II Semestre 2026
 
 Preparar un stack web de producción (LB → App ×N → Redis + MySQL + Assets) y auditarlo a nivel de kernel: procesos e hilos, cgroups v2, OOM Killer, almacenamiento y E/S. Demostrar que sobrevive a fallos de réplica, caché primaria y base primaria con **0 errores de cliente** y **MTTR medible**.
