@@ -144,6 +144,7 @@ if (cluster.isPrimary) {
         connectionLimit: 5,
         waitForConnections: true,
         queueLimit: 0,
+        allowPublicKeyRetrieval: true,
     });
 
     // -----------------------------------------------------------------------

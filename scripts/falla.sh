@@ -241,22 +241,72 @@ case "$TARGET" in
         ;;
 
     # =========================================================================
-    # Caso: MySQL primario (TODO — Abdullah, Módulo HA 5.4.3)
+    # Caso: MySQL primario (Abdullah — Módulo HA 5.4.3)
     # =========================================================================
-    mysql-primary|mysql-replica)
-        echo "[falla] TODO (Abdullah): implementar failover de MySQL"
-        echo "        Pasos sugeridos:"
-        echo "          1. docker stop -t 0 $TARGET"
-        echo "          2. en mysql-replica: STOP REPLICA; RESET REPLICA ALL;"
-        echo "                                SET GLOBAL read_only=0;"
-        echo "          3. verificar con SHOW REPLICA STATUS\\G"
-        echo "          4. docker start $TARGET (reincorporación como nueva replica)"
-        exit 1
+    mysql-primary)
+        set -a
+        source .env
+        set +a
+
+        REPLICA="mysql-replica"
+        T0_MS=$(date +%s%3N)
+
+        echo "[falla] Verificando estado de la replica..."
+
+        STATUS=$(docker exec "$REPLICA" mysql -uroot \
+            -p"$MYSQL_ROOT_PASSWORD" \
+            -e "SHOW REPLICA STATUS\G" 2>/dev/null)
+
+        if ! grep -q "Replica_IO_Running: Yes" <<< "$STATUS" ||
+           ! grep -q "Replica_SQL_Running: Yes" <<< "$STATUS"; then
+            echo "[falla] ERROR: la replicacion no esta funcionando." >&2
+            exit 1
+        fi
+
+        echo "[falla] Replicacion verificada."
+
+        echo "[falla] Deteniendo mysql-primary..."
+        docker stop -t 0 mysql-primary >/dev/null
+
+        echo "[falla] Promoviendo mysql-replica..."
+
+        docker exec "$REPLICA" mysql -uroot \
+            -p"$MYSQL_ROOT_PASSWORD" -e "
+                STOP REPLICA;
+                RESET REPLICA ALL;
+                SET GLOBAL super_read_only=OFF;
+                SET GLOBAL read_only=OFF;
+            "
+
+        T1_MS=$(date +%s%3N)
+        PROMO_MS=$((T1_MS - T0_MS))
+
+        echo "[falla] Comprobando que la replica acepta escrituras..."
+
+        docker exec "$REPLICA" mysql -uroot \
+            -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" \
+            -e "CREATE TABLE IF NOT EXISTS failover_check (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ); INSERT INTO failover_check VALUES ();"
+
+        echo "[falla] La replica promovida acepta escrituras."
+
+        echo "[falla] Esperando ${DOWN_DURATION}s con el antiguo primario detenido..."
+        sleep "$DOWN_DURATION"
+
+        echo ""
+        echo "===================== RESUMEN DEL FAILOVER ====================="
+        echo "Primario anterior:     mysql-primary (detenido)"
+        echo "Nuevo primario:        mysql-replica"
+        echo "Tiempo de promocion:   ${PROMO_MS} ms"
+        echo "Escritura de prueba:   EXITOSA"
+        echo "Antiguo primario:      requiere reincorporacion manual"
+        echo "==============================================================="
         ;;
 
-    *)
-        echo "[falla] Objetivo desconocido: $TARGET" >&2
-        echo "[falla] Soportados: app-1, app-2, app-3, redis-primary, redis-replica, mysql-primary, mysql-replica" >&2
+    mysql-replica)
+        echo "[falla] ERROR: utiliza mysql-primary para probar el failover." >&2
         exit 1
         ;;
 esac

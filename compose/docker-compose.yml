@@ -117,7 +117,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - REDIS_SENTINELS=${REDIS_SENTINELS:-}
       - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
-      - MYSQL_HOST=mysql-primary
+      - MYSQL_HOST=mysql-replica
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
@@ -147,7 +147,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - REDIS_SENTINELS=${REDIS_SENTINELS:-}
       - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
-      - MYSQL_HOST=mysql-primary
+      - MYSQL_HOST=mysql-replica
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
@@ -179,7 +179,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - REDIS_SENTINELS=${REDIS_SENTINELS:-}
       - REDIS_MASTER_NAME=${REDIS_MASTER_NAME:-mymaster}
-      - MYSQL_HOST=mysql-primary
+      - MYSQL_HOST=mysql-replica
       - MYSQL_PORT_INTERNAL=3306
       - MYSQL_USER=${MYSQL_USER}
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
@@ -311,8 +311,6 @@ services:
   # ===========================================================================
 
   mysql-primary:
-    # TODO (Abdullah): montar ./config/mysql/primary.cnf en /etc/mysql/conf.d/
-    #   server-id=1, log-bin, binlog_format=ROW, sync_binlog=1
     image: mysql:8.4
     container_name: mysql-primary
     ports:
@@ -324,16 +322,25 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
     volumes:
       - mysql-primary-data:/var/lib/mysql
-      # - ./config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
+      - ./config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
+    mem_reservation: ${MYSQL_MEMORY_RESERVATION:-512m}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}
+    oom_score_adj: ${MYSQL_OOM_SCORE_ADJ:--900}   # intocable (ver cgroups/limits.sh)
+    healthcheck:
+      # -h 127.0.0.1 (TCP) a propósito: el servidor temporal de init usa solo
+      # socket, así que no marca "healthy" antes de tiempo.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
     networks:
       - ha-net
     profiles: ["db", "full"]
 
   mysql-replica:
-    # TODO (Abdullah): CHANGE REPLICATION SOURCE TO ... apuntando a mysql-primary
     image: mysql:8.4
     container_name: mysql-replica
     ports:
@@ -342,12 +349,21 @@ services:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
     volumes:
       - mysql-replica-data:/var/lib/mysql
-      # - ./config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
+      - ./config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
+    mem_reservation: ${MYSQL_MEMORY_RESERVATION:-512m}
     pids_limit: ${MYSQL_PIDS_LIMIT:-512}
+    oom_score_adj: ${MYSQL_OOM_SCORE_ADJ:--900}
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
     networks:
       - ha-net
     depends_on:
-      - mysql-primary
+      mysql-primary:
+        condition: service_healthy
     profiles: ["db", "full"]
