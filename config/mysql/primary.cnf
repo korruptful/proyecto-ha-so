@@ -1,0 +1,9 @@
+[mysqld]
+server-id                      = 1
+log-bin                        = mysql-bin
+binlog_format                  = ROW
+gtid_mode                      = ON
+enforce_gtid_consistency       = ON
+sync_binlog                    = 1
+innodb_flush_log_at_trx_commit = 1
+innodb_buffer_pool_size        = 512M
