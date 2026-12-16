@@ -119,7 +119,7 @@ while true; do
     EPOCH=$(date +%s)
     # curl silencioso: salida con status y latencia en ms
     RESULT=$(curl -o /dev/null -s -w "%{http_code},%{time_total}" \
-                  --max-time 3 "$URL" 2>/dev/null || echo "000,0")
+                  --max-time 10 "$URL" 2>/dev/null || echo "000,0")
 
     STATUS="${RESULT%,*}"
     LATENCY_S="${RESULT#*,}"
