@@ -313,6 +313,19 @@ services:
   mysql-primary:
     image: mysql:8.4
     container_name: mysql-primary
+    # NOTA: las opciones van vía 'command' en lugar de un .cnf bind-mount
+    # porque en WSL2 con /mnt/c/ los archivos aparecen como 777 (world-writable)
+    # y MySQL rechaza esos archivos por seguridad. Equivalente exacto a primary.cnf.
+    command:
+      - "mysqld"
+      - "--server-id=1"
+      - "--log-bin=mysql-bin"
+      - "--binlog-format=ROW"
+      - "--gtid-mode=ON"
+      - "--enforce-gtid-consistency=ON"
+      - "--sync-binlog=1"
+      - "--innodb-flush-log-at-trx-commit=1"
+      - "--innodb-buffer-pool-size=512M"
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     environment:
@@ -322,7 +335,7 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
     volumes:
       - mysql-primary-data:/var/lib/mysql
-      - ./config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro
+      # - ./config/mysql/primary.cnf:/etc/mysql/conf.d/primary.cnf:ro   # desactivado: ver nota arriba
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     mem_reservation: ${MYSQL_MEMORY_RESERVATION:-512m}
@@ -343,13 +356,27 @@ services:
   mysql-replica:
     image: mysql:8.4
     container_name: mysql-replica
+    # NOTA: opciones vía 'command' (ver explicación en mysql-primary)
+    # Equivalente exacto a replica.cnf.
+    command:
+      - "mysqld"
+      - "--server-id=2"
+      - "--log-bin=mysql-bin"
+      - "--relay-log=relay-bin"
+      - "--binlog-format=ROW"
+      - "--gtid-mode=ON"
+      - "--enforce-gtid-consistency=ON"
+      - "--read-only=1"
+      - "--sync-binlog=1"
+      - "--innodb-flush-log-at-trx-commit=1"
+      - "--innodb-buffer-pool-size=512M"
     ports:
       - "${MYSQL_REPLICA_PORT:-3307}:3306"
     environment:
       - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
     volumes:
       - mysql-replica-data:/var/lib/mysql
-      - ./config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro
+      # - ./config/mysql/replica.cnf:/etc/mysql/conf.d/replica.cnf:ro   # desactivado: ver nota arriba
     cpus: ${MYSQL_CPUS:-2.0}
     mem_limit: ${MYSQL_MEMORY:-1g}
     mem_reservation: ${MYSQL_MEMORY_RESERVATION:-512m}
