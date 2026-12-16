@@ -1,0 +1,20 @@
+[falla] Verificando que la replicación está sana...
+[falla] Escritor activo en mysql-primary (3 s de carga previa, 1 conexión continua)...
+[falla] ================================================
+[falla] t0=01:19:08.656 - tumbando mysql-primary (docker stop -t 0)
+[falla] ================================================
+[falla] Promoviendo mysql-replica (drenando el relay log antes)...
+[falla] Comprobando que mysql-replica acepta escrituras...
+
+===================== RESUMEN DEL FAILOVER =====================
+Primario anterior:           mysql-primary (detenido)
+Nuevo primario:              mysql-replica
+Promoción (stop → rw):       2070 ms
+Primera escritura OK:        2450 ms desde t0
+Escrituras confirmadas:      726
+Escrituras en la réplica:    727
+Transacciones perdidas:      0   (0 pérdida de datos)
+Antiguo primario:            requiere reincorporación manual
+Para resultados.csv:         mttr_s=2.07
+Para repetir la prueba:      ./scripts/db_up.sh --reset
+================================================================

@@ -28,8 +28,10 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 COMPOSE_FILE="$PROJECT_DIR/compose/docker-compose.yml"
 ENV_FILE="$PROJECT_DIR/.env"
 
+RESET=false
 case "${1:-}" in
     -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --reset) RESET=true ;;
     "") ;;
     *) echo "[db_up] Opción desconocida: $1" >&2; exit 1 ;;
 esac
@@ -70,6 +72,13 @@ wait_for() {
 }
 
 echo "[db_up] Project dir: $PROJECT_DIR"
+
+# ---- --reset: volver a la topología original (borra datos de prueba) --------
+if $RESET; then
+    echo "[db_up] --reset: eliminando contenedores y volúmenes de MySQL"
+    "${DC[@]}" rm -sf mysql-primary mysql-replica >/dev/null 2>&1 || true
+    docker volume rm proyecto-ha-so_mysql-primary-data proyecto-ha-so_mysql-replica-data >/dev/null 2>&1 || true
+fi
 
 # ---- 1-2. Primario ----------------------------------------------------------
 echo "[db_up] [1/8] docker compose up -d mysql-primary"
